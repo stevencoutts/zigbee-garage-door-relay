@@ -1,0 +1,94 @@
+# Garage door relay: Zigbee version of the 2020 Raspberry Pi build.
+# Two outputs, as in mqtt_subscriber.py: door-up and door-down.
+# Bench test with nothing wired to the opener first.
+#
+# Fit a 10k resistor from each relay input (GPIO10, GPIO11) to GND. It holds the
+# relays off while the ESP32 boots, before this firmware controls the pins.
+
+substitutions:
+  # Length of the button-style pulse. The relay releases itself after this.
+  # The Pi script held no timing, so 500ms is a chosen starting value.
+  pulse: 500ms
+  up_pin: GPIO10
+  down_pin: GPIO11
+  # "false" suits the BC Robotics 2 Channel Isolated Relay Breakout (5V),
+  # which turns a relay on when its input goes high.
+  # Set to "true" for an active-low board, such as the one on the old Pi.
+  active_low: "false"
+
+esphome:
+  name: garage-door-relay
+
+esp32:
+  variant: esp32h2
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+
+zigbee:
+  id: zb
+  router: true               # mains powered, so it also extends the mesh
+  power_source: DC_SOURCE
+  on_join:
+    - logger.log: "Joined Zigbee network"
+
+switch:
+  - platform: gpio
+    id: door_up
+    name: "Door up"
+    pin:
+      number: ${up_pin}
+      inverted: ${active_low}
+    restore_mode: ALWAYS_OFF   # never moves the door after a power cut
+    interlock: [door_down]     # never both at once
+    interlock_wait_time: 500ms
+    on_turn_on:
+      - script.execute: release_up
+    on_turn_off:
+      - script.stop: release_up
+
+  - platform: gpio
+    id: door_down
+    name: "Door down"
+    pin:
+      number: ${down_pin}
+      inverted: ${active_low}
+    restore_mode: ALWAYS_OFF
+    interlock: [door_up]
+    interlock_wait_time: 500ms
+    on_turn_on:
+      - script.execute: release_down
+    on_turn_off:
+      - script.stop: release_down
+
+script:
+  - id: release_up
+    mode: restart
+    then:
+      - delay: ${pulse}
+      - switch.turn_off: door_up
+  - id: release_down
+    mode: restart
+    then:
+      - delay: ${pulse}
+      - switch.turn_off: door_down
+
+# Hold the BOOT button for 5 seconds to leave the network and pair again.
+binary_sensor:
+  - platform: gpio
+    id: boot_button
+    internal: true
+    pin:
+      number: GPIO9
+      mode: INPUT_PULLUP
+      inverted: true
+      ignore_strapping_warning: true
+    on_press:
+      - delay: 5s
+      - if:
+          condition:
+            binary_sensor.is_on: boot_button
+          then:
+            - zigbee.factory_reset: zb
