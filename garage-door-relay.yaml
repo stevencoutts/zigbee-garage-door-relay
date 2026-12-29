@@ -2,6 +2,13 @@
 # Two outputs, as in mqtt_subscriber.py: door-up and door-down.
 # Bench test with nothing wired to the opener first.
 #
+# Wiring for the BC Robotics 2 Channel Isolated Relay Breakout (5V). Read from
+# the maker's photos, not a datasheet, and not bench tested yet:
+#   Two-way screw terminal (relay coils): 5V to VCC, G to GND
+#   White four-pin plug (logic): 3V3 to VCC, G to GND, GPIO10 to 1, GPIO11 to 2
+# Before connecting 3V3, check with the board unpowered that the two VCCs are not
+# joined. If they are, leave 3V3 off: 5V would feed back and could damage the ESP32.
+#
 # Fit a 10k resistor from each relay input (GPIO10, GPIO11) to GND. It holds the
 # relays off while the ESP32 boots, before this firmware controls the pins.
 

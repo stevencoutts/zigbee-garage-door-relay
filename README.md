@@ -5,8 +5,8 @@ An ESP32-H2 and a two-channel relay board that press a garage door opener's up a
 ## Status: untested
 
 - **Firmware:** passes ESPHome 2026.12.2 config validation. It has not been compiled or run on hardware.
-- **Case:** has not been printed or test-fitted.
-- **Relay board position:** the case's clearances and terminal openings are inferred, because no dimensioned drawing was found. Measure your board before printing.
+- **Wiring:** the relay board connections are read from the maker's photos of the 12 V version, because no datasheet was found, and the maker's general guide seems to disagree. They have not been bench tested.
+- **Case:** has not been printed or test-fitted. The relay board's hole positions were measured from photos, so measure your board before printing.
 
 ## Safety
 
@@ -30,23 +30,47 @@ An ESP32-H2 and a two-channel relay board that press a garage door opener's up a
 | [ESP32-H2-DevKitM-1-N4S](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32h2/esp32-h2-devkitm-1/user_guide.html) | Controller |
 | [BC Robotics 2 Channel Isolated Relay Breakout, 5V](https://thepihut.com/products/2-channel-isolated-relay-breakout-5v) | Active-high, accepts 3.3 V triggers |
 | Two 10k resistors | Hold the relays off while the ESP32 boots |
-| 5 V USB supply, 1 A or more | Powers both boards |
-| Four M3 x 12 mm pan head screws | Case lid |
-| One PG7 cable gland | Opener cable |
+| Six female to female jumper wires, 2.54 mm, about 20 cm | Two have one end cut off and stripped |
+| Heat-shrink tube, 3 mm | Covers the resistor joints |
+| 5 V USB supply, 1 A or more, and USB-C cable | Powers both boards |
+| Low-voltage 4-core cable, up to 5.5 mm across | Runs to the opener |
+| Two M3 x 12 mm pan head screws | Case lid |
+| One cable tie, 2.5 mm wide | Holds the opener cable inside the case |
+| Two 4 mm countersunk wall screws and plugs | Fix the case to the wall |
 | Zigbee door contact sensor | Separate device, needed only for the Home Assistant cover |
 
 ## Wiring
 
-| From | To |
+From the maker's photos, the relay board appears to have two separate supplies. The two-way screw terminal powers the relay coils, and the white four-pin plug is the logic side. The maker's [general guide](https://bc-robotics.com/tutorials/getting-started-bc-robotics-relay-breakouts/) seems to disagree: it describes VCC on the plug as the coil supply. So check your board first.
+
+An earlier version of this README put 5V on the white plug and left out the screw terminal. Don't use that wiring.
+
+### Check before connecting 3V3
+
+1. Leave the relay board unpowered, with nothing connected to it.
+2. Use a multimeter to test continuity between VCC on the two-way screw terminal and VCC on the white plug.
+3. **If they are joined, do not connect 3V3.** The 5 V supply would feed back into the ESP32's 3V3 pin and could damage it. Make the other connections only.
+4. If they are not joined, make all the connections below.
+
+### Connections
+
+| ESP32 pin | Relay board |
 | --- | --- |
-| ESP32 5V | Relay board VCC |
-| ESP32 GND | Relay board GND |
-| ESP32 GPIO10 | Relay input 1 (up) |
-| ESP32 GPIO11 | Relay input 2 (down) |
-| 10k resistor | Between input 1 and GND |
-| 10k resistor | Between input 2 and GND |
-| Relay 1 COM and NO | Opener "up" button terminals |
-| Relay 2 COM and NO | Opener "down" button terminals |
+| 5V | VCC on the two-way screw terminal |
+| G | GND on the two-way screw terminal |
+| 3V3 | VCC on the white plug, only if the check above shows the two VCCs are not joined |
+| G | GND on the white plug |
+| GPIO10 | 1 on the white plug (up) |
+| GPIO11 | 2 on the white plug (down) |
+
+Fit one 10k resistor between GPIO10 and G, and another between GPIO11 and G. Each is a side branch to ground, not in line with the signal wire.
+
+| Relay contacts | Opener |
+| --- | --- |
+| Relay 1 COM and NO | "Up" button terminals |
+| Relay 2 COM and NO | "Down" button terminals |
+
+Using 3V3 for the logic supply is inferred from the board's 3.3 to 24 V logic rating. Bench test it with nothing connected to the opener.
 
 Wire the relay contacts in parallel with the wall button, so the button still works. Use NO, not NC, so a power cut leaves the contact open.
 
@@ -66,9 +90,9 @@ This is how the firmware is written to behave:
 
 1. Install [ESPHome](https://esphome.io/), then flash over USB with no relay board attached: `esphome run garage-door-relay.yaml`
 2. In ZHA, choose **Add device** and wait for two switches, "Door up" and "Door down".
-3. Attach the relay board and resistors only. Check that each relay clicks and releases by itself, and that both are never on together.
+3. Do the continuity check in [Wiring](#check-before-connecting-3v3), then wire the relay board and resistors, with nothing connected to the opener. Check that each relay clicks and releases by itself, and that both are never on together.
 4. Cut and restore the power several times, then press RESET. If either relay clicks on, fix that before going further.
-5. Isolate the opener, connect the relay contacts, then restore power.
+5. Fix the empty case base to the wall and fit the boards. Isolate the opener, connect the relay contacts, tie the cable to the fin inside the case, close the lid, then restore power.
 6. Test up and down while standing by the door.
 7. Add `home-assistant-cover.yaml` to your configuration. Correct the switch and sensor names to match yours.
 
@@ -76,13 +100,17 @@ The ESP32-H2 has no Wi-Fi, so later firmware changes need a USB cable.
 
 ## Printing the case
 
-The case mounts on a wall and measures about 129 x 109 x 38 mm, including the screw ears. Both boards sit in seats held by the lid, and a small PAIR hole reaches the BOOT button.
+The case mounts on a wall and measures about 77 x 89 x 33 mm. Two countersunk wall screws are hidden inside, and two recessed screws hold the lid. The opener cable enters through a plain hole and is tied to a fin inside.
+
+Both boards sit in seats held by the lid. To pair again, press the BOOT button through the PAIR hole with a thin plastic or wooden stick.
+
+Print the base floor down and the lid outside face down.
 
 Suggested starting settings, not yet tried on a printer:
 
 | Setting | Value |
 | --- | --- |
-| Material | PETG, about 115 g |
+| Material | PETG, about 67 g |
 | Nozzle / bed | 235 °C / 75 °C |
 | Layer height | 0.2 mm |
 | Walls / infill | 4 / 25% |
@@ -91,7 +119,7 @@ Suggested starting settings, not yet tried on a printer:
 
 Before printing, check that:
 
-- The relay board is 67.3 x 42.1 mm, with about 6 mm clear at each corner, top and bottom.
+- The relay board is 67.3 x 42.1 mm, with mounting holes about 35.6 x 55.1 mm apart. If yours differ by more than 1 mm, the case needs changing first.
 - The PAIR hole and USB opening line up with your ESP32 board. Their positions were measured from pictures, so they could be about 0.5 mm out.
 
 ## Licence
