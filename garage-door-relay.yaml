@@ -1,34 +1,40 @@
-# Garage door relay: Zigbee version of the 2020 Raspberry Pi build.
-# Two outputs, as in mqtt_subscriber.py: door-up and door-down.
+# Garage door relay: Zigbee control, with firmware updates over WiFi.
+# Two outputs, as in the 2020 Raspberry Pi build: door up and door down.
+# Checked with ESPHome 2026.12.3, but not compiled or tested on hardware.
 # Bench test with nothing wired to the opener first.
+#
+# Board: ESP32-C6-DevKitM-1-N4. (The longer DevKitC-1 runs this too, but won't fit the case.)
+#
+# WiFi is off in normal use. To update: turn on "Firmware update mode" in Home
+# Assistant (or tap BOOT on the board), wait about a minute, then install from
+# ESPHome over WiFi. WiFi goes off after the update, or after update_window.
 #
 # Wiring for the BC Robotics 2 Channel Isolated Relay Breakout (5V). Read from
 # the maker's photos, not a datasheet, and not bench tested yet:
 #   Two-way screw terminal (relay coils): 5V to VCC, G to GND
-#   White four-pin plug (logic): 3V3 to VCC, G to GND, GPIO10 to 1, GPIO11 to 2
+#   White four-pin plug (logic): 3V3 to VCC, G to GND, GPIO2 to 1, GPIO3 to 2
 # Before connecting 3V3, check with the board unpowered that the two VCCs are not
 # joined. If they are, leave 3V3 off: 5V would feed back and could damage the ESP32.
+# Fit a 10k resistor from each relay input (GPIO2, GPIO3) to GND.
 #
-# Fit a 10k resistor from each relay input (GPIO10, GPIO11) to GND. It holds the
-# relays off while the ESP32 boots, before this firmware controls the pins.
+# secrets.yaml needs wifi_ssid, wifi_password and ota_key. Never commit it.
+# Make ota_key with: openssl rand -base64 32
 
 substitutions:
-  # Length of the button-style pulse. The relay releases itself after this.
-  # The Pi script held no timing, so 500ms is a chosen starting value.
   pulse: 500ms
-  up_pin: GPIO10
-  down_pin: GPIO11
-  # "false" suits the BC Robotics 2 Channel Isolated Relay Breakout (5V),
-  # which turns a relay on when its input goes high.
-  # Set to "true" for an active-low board, such as the one on the old Pi.
+  update_window: 15min
+  up_pin: GPIO2
+  down_pin: GPIO3
+  # "false" suits the BC Robotics 2 Channel Isolated Relay Breakout (5V).
+  # Set to "true" for an active-low board.
   active_low: "false"
 
 esphome:
   name: garage-door-relay
 
 esp32:
-  variant: esp32h2
-  flash_size: 4MB
+  variant: esp32c6
+  flash_size: 4MB              # also fine on the 8MB board
   framework:
     type: esp-idf
 
@@ -36,10 +42,29 @@ logger:
 
 zigbee:
   id: zb
-  router: true               # mains powered, so it also extends the mesh
+  router: false                # WiFi and a Zigbee router do not mix well on one radio
   power_source: DC_SOURCE
   on_join:
     - logger.log: "Joined Zigbee network"
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  enable_on_boot: false
+  reboot_timeout: 0s           # a WiFi fault must never restart the door relay
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret ota_key
+    on_begin:                  # the pulse timers stop during an update
+      - switch.turn_off: door_up
+      - switch.turn_off: door_down
+
+# If new firmware keeps crashing, start with WiFi on so it can be replaced.
+safe_mode:
+  on_safe_mode:
+    - wifi.enable:
 
 switch:
   - platform: gpio
@@ -70,7 +95,24 @@ switch:
     on_turn_off:
       - script.stop: release_down
 
+  - platform: template
+    id: update_mode
+    name: "Firmware update mode"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - wifi.enable:
+      - script.execute: end_update_mode
+    on_turn_off:
+      - script.stop: end_update_mode
+      - wifi.disable:
+
 script:
+  - id: end_update_mode
+    mode: restart
+    then:
+      - delay: ${update_window}
+      - switch.turn_off: update_mode
   - id: release_up
     mode: restart
     then:
@@ -82,7 +124,8 @@ script:
       - delay: ${pulse}
       - switch.turn_off: door_down
 
-# Hold the BOOT button for 5 seconds to leave the network and pair again.
+# Tap BOOT for firmware update mode, if Zigbee is down.
+# Hold BOOT for 5 seconds to leave the Zigbee network and pair again.
 binary_sensor:
   - platform: gpio
     id: boot_button
@@ -92,6 +135,11 @@ binary_sensor:
       mode: INPUT_PULLUP
       inverted: true
       ignore_strapping_warning: true
+    on_click:
+      - min_length: 50ms
+        max_length: 1s
+        then:
+          - switch.turn_on: update_mode
     on_press:
       - delay: 5s
       - if:

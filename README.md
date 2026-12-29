@@ -1,12 +1,15 @@
 # Zigbee garage door relay
 
-An ESP32-H2 and a two-channel relay board that press a garage door opener's up and down buttons over Zigbee. It runs ESPHome and is designed for Home Assistant with ZHA. It replaces an older [Raspberry Pi version](https://github.com/stevencoutts/garagedoor).
+An ESP32-C6 and a two-channel relay board that press a garage door opener's up and down buttons over Zigbee. Firmware updates go over Wi-Fi, which is off the rest of the time. It runs ESPHome and is designed for Home Assistant with ZHA. It replaces an older [Raspberry Pi version](https://github.com/stevencoutts/garagedoor).
 
 ## Status: untested
 
-- **Firmware:** passes ESPHome 2026.12.2 config validation. It has not been compiled or run on hardware.
+- **Firmware:** passes ESPHome 2026.12.3 config validation. It has not been compiled or run on hardware.
 - **Wiring:** the relay board connections are read from the maker's photos of the 12 V version, because no datasheet was found, and the maker's general guide seems to disagree. They have not been bench tested.
 - **Case:** has not been printed or test-fitted. The relay board's hole positions were measured from photos, so measure your board before printing.
+- **Zigbee range:** not tested. [ESPHome's documentation](https://esphome.io/components/zigbee/) says there are reports of ESP32-C6 boards that work only next to the coordinator. Test yours where it will be mounted before you print the case.
+
+This version replaced an ESP32-H2 design, which could only be updated over USB. The last H2 version is in this repository's history.
 
 ## Safety
 
@@ -27,7 +30,7 @@ An ESP32-H2 and a two-channel relay board that press a garage door opener's up a
 
 | Part | Notes |
 | --- | --- |
-| [ESP32-H2-DevKitM-1-N4S](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32h2/esp32-h2-devkitm-1/user_guide.html) | Controller |
+| [ESP32-C6-DevKitM-1-N4](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c6/esp32-c6-devkitm-1/user_guide.html) | Controller. The similar DevKitC-1 is about 3.5 mm longer and does not fit the case |
 | [BC Robotics 2 Channel Isolated Relay Breakout, 5V](https://thepihut.com/products/2-channel-isolated-relay-breakout-5v) | Active-high, accepts 3.3 V triggers |
 | Two 10k resistors | Hold the relays off while the ESP32 boots |
 | Six female to female jumper wires, 2.54 mm, about 20 cm | Two have one end cut off and stripped |
@@ -60,10 +63,10 @@ An earlier version of this README put 5V on the white plug and left out the scre
 | G | GND on the two-way screw terminal |
 | 3V3 | VCC on the white plug, only if the check above shows the two VCCs are not joined |
 | G | GND on the white plug |
-| GPIO10 | 1 on the white plug (up) |
-| GPIO11 | 2 on the white plug (down) |
+| GPIO2 | 1 on the white plug (up) |
+| GPIO3 | 2 on the white plug (down) |
 
-Fit one 10k resistor between GPIO10 and G, and another between GPIO11 and G. Each is a side branch to ground, not in line with the signal wire.
+Fit one 10k resistor between GPIO2 and G, and another between GPIO3 and G. Each is a side branch to ground, not in line with the signal wire.
 
 | Relay contacts | Opener |
 | --- | --- |
@@ -83,26 +86,35 @@ This is how the firmware is written to behave:
 - Turning a switch on closes its relay for 500 ms, then the ESP32 releases it without waiting for Home Assistant. Change `pulse` if your opener misses it.
 - Up and down are interlocked, with a 500 ms gap when changing direction.
 - Both relays stay off after a power cut.
-- The board also acts as a Zigbee router.
-- Holding BOOT for 5 seconds makes it leave the network, ready to pair again.
+- The board joins as a Zigbee end device, so it does not repeat for other devices. ESPHome warns that Wi-Fi with a Zigbee router makes the network unstable.
+- Wi-Fi is off unless "Firmware update mode" is on, and turns itself off after 15 minutes.
+- Both relays are switched off when an update starts.
+- After 10 failed starts in a row, it starts in ESPHome's safe mode with Wi-Fi on, so you can load working firmware.
+- A quick tap on BOOT turns firmware update mode on. Holding BOOT for 5 seconds makes the board leave the network, ready to pair again.
 
 ## Build
 
-1. Install [ESPHome](https://esphome.io/), then flash over USB with no relay board attached: `esphome run garage-door-relay.yaml`
-2. In ZHA, choose **Add device** and wait for two switches, "Door up" and "Door down".
+1. Install [ESPHome](https://esphome.io/). Next to `garage-door-relay.yaml`, create `secrets.yaml` with your own `wifi_ssid`, `wifi_password` and `ota_key`. Make the key with `openssl rand -base64 32`. Do not commit this file.
+2. Flash over USB with no relay board attached: `esphome run garage-door-relay.yaml`. In ZHA, choose **Add device** and wait for three switches: "Door up", "Door down" and "Firmware update mode". Then test the Zigbee link where the board will be mounted, and do one update over Wi-Fi.
 3. Do the continuity check in [Wiring](#check-before-connecting-3v3), then wire the relay board and resistors, with nothing connected to the opener. Check that each relay clicks and releases by itself, and that both are never on together.
 4. Cut and restore the power several times, then press RESET. If either relay clicks on, fix that before going further.
 5. Fix the empty case base to the wall and fit the boards. Isolate the opener, connect the relay contacts, tie the cable to the fin inside the case, close the lid, then restore power.
 6. Test up and down while standing by the door.
 7. Add `home-assistant-cover.yaml` to your configuration. Correct the switch and sensor names to match yours.
 
-The ESP32-H2 has no Wi-Fi, so later firmware changes need a USB cable.
+## Updating the firmware
+
+1. Turn on "Firmware update mode" in Home Assistant, or tap BOOT through the PAIR hole.
+2. Wait about a minute for the board to join Wi-Fi.
+3. Install from ESPHome over the network. The computer running ESPHome must be able to reach the board on TCP port 3232.
+
+Updates are encrypted and need the `ota_key`. Anyone who has that key and access to your Wi-Fi could load their own firmware and open the door, so keep it private. If an update leaves the board unreachable, use the USB cable.
 
 ## Printing the case
 
 The case mounts on a wall and measures about 77 x 89 x 33 mm. Two countersunk wall screws are hidden inside, and two recessed screws hold the lid. The opener cable enters through a plain hole and is tied to a fin inside.
 
-Both boards sit in seats held by the lid. To pair again, press the BOOT button through the PAIR hole with a thin plastic or wooden stick.
+Both boards sit in seats held by the lid. To pair again, hold the BOOT button through the PAIR hole for 5 seconds with a thin plastic or wooden stick.
 
 Print the base floor down and the lid outside face down.
 
